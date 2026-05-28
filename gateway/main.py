@@ -12,11 +12,12 @@ from gateway.guardrails import guardrails
 from gateway.semantic_cache import semantic_cache
 from gateway.router import router
 from gateway.evaluator import evaluator
+from gateway.compressor import compressor
 
 app = FastAPI(
     title="Frontier LLM Routing & LLMOps Gateway",
     description="Enterprise-grade production LLM router, semantic cache, and observability gateway",
-    version="1.0.0"
+    version="2.0.0"
 )
 
 # Enable CORS for React/Vite frontend development
@@ -59,17 +60,26 @@ class RouteRequest(BaseModel):
 class RouteResponse(BaseModel):
     query: str
     sanitized_query: str
+    compressed_query: str
     response: str
     category: str
     category_scores: Dict[str, float]
     routed_model: str
     cache_hit: bool
+    failover_triggered: bool
+    failover_reason: str
     metrics: Dict[str, Any]
     guardrails: Dict[str, Any]
+    compression_metrics: Dict[str, Any]
 
 class UpdateSettingsRequest(BaseModel):
     profile: str
     cache_threshold: float
+
+class ChaosMonkeyRequest(BaseModel):
+    model_name: str
+    action: str  # "spike" | "outage" | "reset"
+    value: float = 5.0 # Spike latency value
 
 # Local High-Fidelity Procedural LLM Generator (Offline Mode / Fallback)
 def simulate_llm_response(model_name: str, category: str, prompt: str) -> str:
@@ -254,137 +264,182 @@ async def process_route(req: RouteRequest):
             "timestamp": time.time(),
             "query": req.prompt,
             "sanitized_query": sanitized_prompt,
+            "compressed_query": sanitized_prompt,
             "response": response_text,
             "category": "BLOCKED",
             "category_scores": {"SIMPLE": 0.0, "CODING": 0.0, "REASONING": 0.0},
             "routed_model": "security-filter",
             "cache_hit": False,
+            "failover_triggered": False,
+            "failover_reason": "",
             "metrics": block_metrics,
-            "guardrails": scan_results
+            "guardrails": scan_results,
+            "compression_metrics": {"original_tokens": 0, "compressed_tokens": 0, "saving_percent": 0.0}
         }
         save_log(log_entry)
         
         return RouteResponse(
             query=req.prompt,
             sanitized_query=sanitized_prompt,
+            compressed_query=sanitized_prompt,
             response=response_text,
             category="BLOCKED",
             category_scores={"SIMPLE": 0.0, "CODING": 0.0, "REASONING": 0.0},
             routed_model="security-filter",
             cache_hit=False,
+            failover_triggered=False,
+            failover_reason="",
             metrics=block_metrics,
-            guardrails=scan_results
+            guardrails=scan_results,
+            compression_metrics={"original_tokens": 0, "compressed_tokens": 0, "saving_percent": 0.0}
         )
 
-    # 2. Semantic Cache Check
-    cache_entry, cache_score = semantic_cache.query(sanitized_prompt, threshold=current_cache_threshold)
+    # 2. Context Compression Layer (Advanced Step!)
+    compressed_prompt, comp_stats = compressor.compress(sanitized_prompt)
+
+    # 3. Semantic Cache Check
+    cache_entry, cache_score = semantic_cache.query(compressed_prompt, threshold=current_cache_threshold)
     if cache_entry:
         duration = time.time() - start_time
         
         # Build cached metrics (Zero cost, near-zero latency!)
         cached_metrics = {
             "latency": round(duration, 3),
-            "input_tokens": evaluator.estimate_tokens(sanitized_prompt),
+            "input_tokens": comp_stats["compressed_tokens"],
             "output_tokens": evaluator.estimate_tokens(cache_entry["response"]),
-            "total_tokens": evaluator.estimate_tokens(sanitized_prompt) + evaluator.estimate_tokens(cache_entry["response"]),
+            "total_tokens": comp_stats["compressed_tokens"] + evaluator.estimate_tokens(cache_entry["response"]),
             "cost": 0.0, # Zero actual API cost!
             "quality_score": cache_entry.get("quality", 0.8),
             "router_accuracy": 1.0,
             "is_compliant": True
         }
         
-        category, category_scores = router.classify_query(sanitized_prompt)
+        category, category_scores = router.classify_query(compressed_prompt)
         
         log_entry = {
             "timestamp": time.time(),
             "query": req.prompt,
             "sanitized_query": sanitized_prompt,
+            "compressed_query": compressed_prompt,
             "response": cache_entry["response"],
             "category": cache_entry["category"],
             "category_scores": category_scores,
             "routed_model": cache_entry["model_used"] + " (Cached)",
             "cache_hit": True,
+            "failover_triggered": False,
+            "failover_reason": "",
             "metrics": cached_metrics,
-            "guardrails": scan_results
+            "guardrails": scan_results,
+            "compression_metrics": comp_stats
         }
         save_log(log_entry)
         
         return RouteResponse(
             query=req.prompt,
             sanitized_query=sanitized_prompt,
+            compressed_query=compressed_prompt,
             response=cache_entry["response"],
             category=cache_entry["category"],
             category_scores=category_scores,
             routed_model=cache_entry["model_used"],
             cache_hit=True,
+            failover_triggered=False,
+            failover_reason="",
             metrics=cached_metrics,
-            guardrails=scan_results
+            guardrails=scan_results,
+            compression_metrics=comp_stats
         )
 
-    # 3. Router Semantic Classification & Route Target Selection
-    category, category_scores = router.classify_query(sanitized_prompt)
+    # 4. Router Semantic Classification & Route Target Selection with Adaptive Failovers
+    category, category_scores = router.classify_query(compressed_prompt)
     profile_to_use = req.profile if req.profile else current_routing_profile
-    model_to_use = router.route(category, profile=profile_to_use)
+    model_to_use, failover_triggered, failover_reason = router.route(category, profile=profile_to_use)
     
-    # 4. Generate response (API or simulation)
+    # 5. Generate response (API or simulation)
     # Check if live keys are present, else use simulation
     has_api_keys = bool(settings.GEMINI_API_KEY or settings.OPENAI_API_KEY or settings.ANTHROPIC_API_KEY)
     
     generation_start = time.time()
-    if has_api_keys:
-        response_content = call_live_llm(model_to_use, sanitized_prompt)
-    else:
-        # Simulate realistic API networking delay (0.4s to 1.2s depending on model)
-        baseline = settings.MODEL_METRICS.get(model_to_use, {}).get("latency_baseline", 0.5)
-        time.sleep(baseline)
-        response_content = simulate_llm_response(model_to_use, category, sanitized_prompt)
+    try:
+        if has_api_keys:
+            response_content = call_live_llm(model_to_use, compressed_prompt)
+        else:
+            # Simulate latency incorporating active dynamic mock-ups
+            # Check model's rolling average status in our router health ledger
+            active_health = router.model_health.get(model_to_use, {"latency_moving_avg": 0.5})
+            simulated_latency = active_health["latency_moving_avg"]
+            
+            # Sleep simulated duration
+            time.sleep(min(2.5, simulated_latency))
+            response_content = simulate_llm_response(model_to_use, category, compressed_prompt)
+        
+        success = True
+    except Exception as e:
+        success = False
+        response_content = f"API Serving Error on '{model_to_use}': {str(e)}"
         
     duration = time.time() - start_time
 
-    # 5. Evaluate results
+    # 6. Closed-Feedback Loop: Report performance back to the router
+    router.report_metrics(model_to_use, success=success, latency=duration)
+
+    # 7. Evaluate results
     eval_results = evaluator.evaluate(
         model_name=model_to_use,
         category=category,
-        prompt=sanitized_prompt,
+        prompt=compressed_prompt,
         response=response_content,
         latency=duration
     )
 
-    # 6. Save back to Semantic Cache (if safe and valid)
-    semantic_cache.add(
-        query_text=sanitized_prompt,
-        response_text=response_content,
-        category=category,
-        model_used=model_to_use,
-        cost=eval_results["cost"],
-        latency=eval_results["latency"]
-    )
+    # Apply prompt compression discount to metrics cost!
+    # Original cost calculation in evaluator is updated to reflect the actual compressed input tokens
+    eval_results["cost"] = round(eval_results["cost"] * (comp_stats["compressed_tokens"] / max(1, comp_stats["original_tokens"])), 6)
 
-    # 7. Log to Observability Database
+    # 8. Save back to Semantic Cache (if safe and valid)
+    if success:
+        semantic_cache.add(
+            query_text=compressed_prompt,
+            response_text=response_content,
+            category=category,
+            model_used=model_to_use,
+            cost=eval_results["cost"],
+            latency=eval_results["latency"]
+        )
+
+    # 9. Log to Observability Database
     log_entry = {
         "timestamp": time.time(),
         "query": req.prompt,
         "sanitized_query": sanitized_prompt,
+        "compressed_query": compressed_prompt,
         "response": response_content,
         "category": category,
         "category_scores": category_scores,
         "routed_model": model_to_use,
         "cache_hit": False,
+        "failover_triggered": failover_triggered,
+        "failover_reason": failover_reason,
         "metrics": eval_results,
-        "guardrails": scan_results
+        "guardrails": scan_results,
+        "compression_metrics": comp_stats
     }
     save_log(log_entry)
 
     return RouteResponse(
         query=req.prompt,
         sanitized_query=sanitized_prompt,
+        compressed_query=compressed_prompt,
         response=response_content,
         category=category,
         category_scores=category_scores,
         routed_model=model_to_use,
         cache_hit=False,
+        failover_triggered=failover_triggered,
+        failover_reason=failover_reason,
         metrics=eval_results,
-        guardrails=scan_results
+        guardrails=scan_results,
+        compression_metrics=comp_stats
     )
 
 @app.get("/api/metrics")
@@ -402,7 +457,7 @@ async def get_metrics():
             "avg_quality": 0.0,
             "model_distribution": {},
             "category_distribution": {},
-            "latency_by_model": {}
+            "model_health": router.get_health_status()
         }
 
     cache_hits = sum(1 for log in logs if log["cache_hit"])
@@ -412,14 +467,11 @@ async def get_metrics():
     
     # Calculate "Cost Saved": Cache hits saved 100% API costs. 
     # Also, routing queries to cheap models (like Flash/Llama) instead of Claude-3-5-Sonnet/GPT-4o saves massive capital!
-    # Let's assume the baseline alternative is routing 100% of queries to Claude-3-5-Sonnet
+    # We baseline alternative routing to Claude-3.5-Sonnet
     alternative_cost = 0.0
     for log in logs:
-        # Calculate what Claude-3.5-Sonnet would have cost
         prompt_tokens = log["metrics"].get("input_tokens", 0)
         output_tokens = log["metrics"].get("output_tokens", 0)
-        
-        # Claude-3.5 rates: $3/M input, $15/M output
         claude_cost = (prompt_tokens / 1_000_000) * 3.0 + (output_tokens / 1_000_000) * 15.0
         alternative_cost += claude_cost
 
@@ -449,7 +501,38 @@ async def get_metrics():
         "avg_quality": round(avg_quality, 2),
         "model_distribution": {k: round((v / total_requests) * 100, 1) for k, v in model_counts.items()},
         "category_distribution": {k: round((v / total_requests) * 100, 1) for k, v in category_counts.items()},
+        "model_health": router.get_health_status()
     }
+
+@app.post("/api/health/simulate-spike")
+async def simulate_spike(req: ChaosMonkeyRequest):
+    """
+    Chaos Monkey endpoint to test Adaptive Routing dynamic failovers in real-time!
+    """
+    model = req.model_name
+    if model not in router.model_health:
+        raise HTTPException(status_code=400, detail=f"Invalid model identifier '{model}'")
+        
+    health = router.model_health[model]
+    
+    if req.action == "spike":
+        # Artificially inflate the rolling average to trigger high latency rerouting
+        health["latency_moving_avg"] = req.value
+        health["status"] = "degraded"
+        return {"status": "success", "message": f"Simulated {req.value}s latency spike on {model}"}
+        
+    elif req.action == "outage":
+        # Set to offline state
+        health["status"] = "offline"
+        health["consecutive_errors"] = 3
+        return {"status": "success", "message": f"Simulated critical API outage on {model}"}
+        
+    else: # reset
+        metrics = settings.MODEL_METRICS[model]
+        health["status"] = "online"
+        health["consecutive_errors"] = 0
+        health["latency_moving_avg"] = metrics["latency_baseline"]
+        return {"status": "success", "message": f"Reset model status metrics for {model}"}
 
 @app.get("/api/logs")
 async def get_logs():
@@ -486,7 +569,6 @@ async def get_prompts():
 @app.post("/api/prompts")
 async def add_prompt(name: str, content: str):
     new_version = f"v1.{len(SYSTEM_PROMPTS) + 1}"
-    # Deactivate current active prompt
     for p in SYSTEM_PROMPTS:
         p["status"] = "inactive"
         

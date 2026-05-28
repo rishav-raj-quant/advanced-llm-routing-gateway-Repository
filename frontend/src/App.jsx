@@ -11,6 +11,7 @@ export default function App() {
     avg_quality: 0.0,
     model_distribution: {},
     category_distribution: {},
+    model_health: {}
   });
   const [logs, setLogs] = useState([]);
   const [settings, setSettings] = useState({
@@ -26,7 +27,7 @@ export default function App() {
   const [playgroundPrompt, setPlaygroundPrompt] = useState('');
   const [selectedProfile, setSelectedProfile] = useState('Balanced');
   const [isLoading, setIsLoading] = useState(false);
-  const [traceStep, setTraceStep] = useState(0); // 0: Idle, 1: Sanitizing, 2: Caching, 3: Classifying, 4: Executing, 5: Evaluated, 6: Done
+  const [traceStep, setTraceStep] = useState(0); 
   const [playgroundResult, setPlaygroundResult] = useState(null);
 
   // Settings modification State
@@ -66,66 +67,82 @@ export default function App() {
         setPrompts(pData);
       }
     } catch (e) {
-      console.warn("Backend not running or unreachable. Running in offline UI sandbox mode.");
-      // Seed high-fidelity mockup data for offline sandbox mode so UI works perfectly
+      console.warn("Backend not running. Running in offline UI sandbox mode.");
       seedMockData();
     }
   };
 
   const seedMockData = () => {
     setMetrics({
-      total_requests: 38,
-      cache_hit_rate: 28.9,
-      total_cost: 0.003425,
-      cost_saved: 0.057422,
-      avg_latency: 0.284,
-      avg_quality: 0.84,
+      total_requests: 48,
+      cache_hit_rate: 31.2,
+      total_cost: 0.002840,
+      cost_saved: 0.078425,
+      avg_latency: 0.245,
+      avg_quality: 0.86,
       model_distribution: {
-        "gemini-1.5-flash": 45.0,
-        "local-llama3-light": 30.0,
-        "gemini-1.5-pro": 20.0,
-        "gpt-4o-mini (Cached)": 5.0
+        "gemini-1.5-flash": 40.0,
+        "local-llama3-light": 35.0,
+        "gemini-1.5-pro": 15.0,
+        "gpt-4o-mini": 10.0
       },
       category_distribution: {
-        "CODING": 50.0,
-        "REASONING": 35.0,
-        "SIMPLE": 15.0
+        "CODING": 45.0,
+        "REASONING": 30.0,
+        "SIMPLE": 25.0
+      },
+      model_health: {
+        "gemini-1.5-flash": { status: "online", consecutive_errors: 0, latency_moving_avg: 0.385, requests_count: 22, failover_count: 0 },
+        "gemini-1.5-pro": { status: "online", consecutive_errors: 0, latency_moving_avg: 1.150, requests_count: 8, failover_count: 0 },
+        "gpt-4o": { status: "online", consecutive_errors: 0, latency_moving_avg: 1.480, requests_count: 3, failover_count: 0 },
+        "claude-3-5-sonnet": { status: "online", consecutive_errors: 0, latency_moving_avg: 1.340, requests_count: 5, failover_count: 0 },
+        "gpt-4o-mini": { status: "online", consecutive_errors: 0, latency_moving_avg: 0.490, requests_count: 6, failover_count: 0 },
+        "local-llama3-light": { status: "online", consecutive_errors: 0, latency_moving_avg: 0.180, requests_count: 14, failover_count: 0 }
       }
     });
 
     setLogs([
       {
-        timestamp: Date.now() / 1000 - 120,
-        query: "write a python function to merge two arrays and sort them",
-        sanitized_query: "write a python function to merge two arrays and sort them",
+        timestamp: Date.now() / 1000 - 45,
+        query: "Could you please write a quick python function to merge two arrays and sort them in order to save time",
+        sanitized_query: "write python function merge two arrays sort save time",
         response: "```python\ndef merge_and_sort(arr1, arr2):\n    return sorted(list(set(arr1 + arr2)))\n```\nMerged successfully.",
         category: "CODING",
         routed_model: "gemini-1.5-flash",
         cache_hit: false,
-        metrics: { latency: 0.45, cost: 0.00008, quality_score: 0.9, total_tokens: 185 },
-        guardrails: { passed: true, redactions: [], threats: [] }
+        failover_triggered: false,
+        failover_reason: "",
+        metrics: { latency: 0.41, cost: 0.00006, quality_score: 0.92, total_tokens: 110 },
+        guardrails: { passed: true, redactions: [], threats: [] },
+        compression_metrics: { original_tokens: 22, compressed_tokens: 12, saving_percent: 45.4 }
       },
       {
-        timestamp: Date.now() / 1000 - 600,
-        query: "solve 3x + 5 = 20 for x",
-        sanitized_query: "solve 3x + 5 = 20 for x",
+        timestamp: Date.now() / 1000 - 420,
+        query: "Solve 3x + 5 = 20 for x, I was wondering if you could show the steps",
+        sanitized_query: "Solve 3x + 5 = 20 for x show steps",
         response: "Subtract 5: 3x = 15. Divide by 3: x = 5.",
         category: "REASONING",
         routed_model: "gemini-1.5-pro",
         cache_hit: false,
-        metrics: { latency: 1.12, cost: 0.00034, quality_score: 0.85, total_tokens: 220 },
-        guardrails: { passed: true, redactions: [], threats: [] }
+        failover_triggered: false,
+        failover_reason: "",
+        metrics: { latency: 1.08, cost: 0.00028, quality_score: 0.88, total_tokens: 160 },
+        guardrails: { passed: true, redactions: [], threats: [] },
+        compression_metrics: { original_tokens: 18, compressed_tokens: 9, saving_percent: 50.0 }
       },
       {
-        timestamp: Date.now() / 1000 - 1800,
-        query: "hello there! how are you doing?",
-        sanitized_query: "hello there! how are you doing?",
+        timestamp: Date.now() / 1000 - 900,
+        query: "hello there! how are you doing today?",
+        sanitized_query: "hello there how doing today",
         response: "Hello! I am your Frontier AI Routing Gateway assistant. How can I assist you further today?",
         category: "SIMPLE",
         routed_model: "local-llama3-light",
         cache_hit: true,
-        metrics: { latency: 0.002, cost: 0.0, quality_score: 0.8, total_tokens: 45 },
-        guardrails: { passed: true, redactions: [], threats: [] }
+        failover_triggered: false,
+        failover_reason: "",
+        metrics: { latency: 0.002, cost: 0.0, quality_score: 0.8, total_tokens: 38 },
+        guardrails: { passed: true, redactions: [], threats: [] },
+        compression_metrics: { original_tokens: 9, compressed_tokens: 5, saving_percent: 44.4 }
       }
     ]);
 
@@ -170,13 +187,48 @@ export default function App() {
         fetchTelemetry();
       }
     } catch (e) {
-      // Local updates in offline mode
       setSettings(prev => ({
         ...prev,
         routing_profile: newProfile,
         cache_threshold: parseFloat(newThreshold)
       }));
       alert('Mock settings committed successfully (Offline Mode).');
+    }
+  };
+
+  // Chaos Monkey triggers
+  const triggerChaosMonkey = async (modelName, action, value = 5.0) => {
+    try {
+      const res = await fetch('/api/health/simulate-spike', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model_name: modelName, action, value })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        alert(data.message);
+        fetchTelemetry();
+      }
+    } catch (e) {
+      // Mock chaos status offline
+      setMetrics(prev => {
+        const healthCopy = { ...prev.model_health };
+        if (healthCopy[modelName]) {
+          if (action === 'spike') {
+            healthCopy[modelName].status = 'degraded';
+            healthCopy[modelName].latency_moving_avg = value;
+          } else if (action === 'outage') {
+            healthCopy[modelName].status = 'offline';
+            healthCopy[modelName].consecutive_errors = 3;
+          } else {
+            healthCopy[modelName].status = 'online';
+            healthCopy[modelName].consecutive_errors = 0;
+            healthCopy[modelName].latency_moving_avg = 0.5;
+          }
+        }
+        return { ...prev, model_health: healthCopy };
+      });
+      alert(`Simulated mock chaos '${action}' on ${modelName} (Offline Mode).`);
     }
   };
 
@@ -195,7 +247,6 @@ export default function App() {
         fetchTelemetry();
       }
     } catch (e) {
-      // Local mockup prompt addition
       const newVer = `v1.${prompts.length + 1}`;
       const newP = {
         version: newVer,
@@ -225,7 +276,6 @@ export default function App() {
     setTraceStep(2);
     await new Promise(r => setTimeout(r, 600));
 
-    // Check if it's a simulated cache hit (queries identical to history)
     const isMockCache = logs.some(l => l.query.trim().toLowerCase() === playgroundPrompt.trim().toLowerCase());
 
     if (isMockCache) {
@@ -236,7 +286,7 @@ export default function App() {
       setTraceStep(3);
       await new Promise(r => setTimeout(r, 700));
 
-      // 4. Model Execution (1.0s delay)
+      // 4. Model Execution (1.2s delay)
       setTraceStep(4);
       await new Promise(r => setTimeout(r, 1200));
 
@@ -257,7 +307,7 @@ export default function App() {
       if (res.ok) {
         const data = await res.json();
         setPlaygroundResult(data);
-        fetchTelemetry(); // Refresh metrics and logs
+        fetchTelemetry(); 
       }
     } catch (e) {
       // Simulation fallback when backend is offline
@@ -268,9 +318,20 @@ export default function App() {
         cat = 'REASONING';
       }
 
-      let model = 'gemini-1.5-flash';
-      if (selectedProfile === 'Cost-optimized') model = cat === 'SIMPLE' ? 'local-llama3-light' : 'gemini-1.5-flash';
-      else if (selectedProfile === 'Quality-optimized') model = cat === 'CODING' ? 'gemini-1.5-pro' : 'claude-3-5-sonnet';
+      // Check if primary is degraded / offline to show failover offline!
+      let primaryModel = 'gemini-1.5-flash';
+      if (selectedProfile === 'Cost-optimized') primaryModel = cat === 'SIMPLE' ? 'local-llama3-light' : 'gemini-1.5-flash';
+      else if (selectedProfile === 'Quality-optimized') primaryModel = cat === 'CODING' ? 'gemini-1.5-pro' : 'claude-3-5-sonnet';
+
+      const health = metrics.model_health[primaryModel] || { status: 'online' };
+      const isFailover = health.status === 'offline' || health.status === 'degraded';
+      
+      let finalModel = primaryModel;
+      let failMsg = '';
+      if (isFailover) {
+        finalModel = primaryModel.includes('pro') ? 'gpt-4o' : 'gpt-4o-mini';
+        failMsg = `Dynamic Failover from '${primaryModel}' due to simulated health spikes`;
+      }
 
       let respStr = "This is a mockup response generated by the gateway interface in sandbox mode.";
       if (cat === 'CODING') {
@@ -279,29 +340,41 @@ export default function App() {
         respStr = "### Mathematical Solution:\nWe prove the identity holds under all boundary definitions. Q.E.D.";
       }
 
+      // Simple compression simulation
+      const originalW = playgroundPrompt.split(' ').length;
+      const compW = Math.max(3, Math.floor(originalW * 0.55));
+      const compPct = originalW > 0 ? round(((originalW - compW) / originalW) * 100, 1) : 0;
+
       const mockRes = {
         query: playgroundPrompt,
         sanitized_query: playgroundPrompt,
+        compressed_query: playgroundPrompt.substring(0, Math.floor(playgroundPrompt.length * 0.7)),
         response: respStr,
         category: cat,
         category_scores: { "SIMPLE": cat === 'SIMPLE' ? 0.8 : 0.1, "CODING": cat === 'CODING' ? 0.9 : 0.05, "REASONING": cat === 'REASONING' ? 0.85 : 0.05 },
-        routed_model: model,
+        routed_model: finalModel,
         cache_hit: isMockCache,
+        failover_triggered: isFailover,
+        failover_reason: failMsg,
         metrics: {
-          latency: isMockCache ? 0.003 : 0.65,
-          input_tokens: playgroundPrompt.split(' ').length,
+          latency: isMockCache ? 0.003 : isFailover ? 1.85 : 0.65,
+          input_tokens: compW,
           output_tokens: 85,
-          total_tokens: playgroundPrompt.split(' ').length + 85,
-          cost: isMockCache ? 0.0 : 0.00012,
+          total_tokens: compW + 85,
+          cost: isMockCache ? 0.0 : 0.00010,
           quality_score: 0.88,
           router_accuracy: 0.92,
           is_compliant: true
         },
-        guardrails: { passed: true, redactions: [], threats: [] }
+        guardrails: { passed: true, redactions: [], threats: [] },
+        compression_metrics: {
+          original_tokens: originalW,
+          compressed_tokens: compW,
+          saving_percent: compPct
+        }
       };
 
       setPlaygroundResult(mockRes);
-      // Append to local logs
       setLogs(prev => [
         {
           timestamp: Date.now() / 1000,
@@ -309,10 +382,13 @@ export default function App() {
           sanitized_query: playgroundPrompt,
           response: respStr,
           category: cat,
-          routed_model: model,
+          routed_model: finalModel,
           cache_hit: isMockCache,
+          failover_triggered: isFailover,
+          failover_reason: failMsg,
           metrics: mockRes.metrics,
-          guardrails: mockRes.guardrails
+          guardrails: mockRes.guardrails,
+          compression_metrics: mockRes.compression_metrics
         },
         ...prev
       ]);
@@ -322,11 +398,15 @@ export default function App() {
     }
   };
 
-  // Human readable timestamp formatter
   const formatTime = (ts) => {
     if (!ts) return '';
     const date = new Date(ts * 1000);
     return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  };
+
+  const round = (num, decimals = 1) => {
+    const power = Math.pow(10, decimals);
+    return Math.round(num * power) / power;
   };
 
   return (
@@ -382,7 +462,7 @@ export default function App() {
             <header className="dashboard-header">
               <div>
                 <h1 className="header-title">Ecosystem Observability</h1>
-                <p className="header-subtitle">Real-time system costs, semantic cache optimizations, and latency profiles</p>
+                <p className="header-subtitle">Real-time system costs, context compressions, and active failover ledgers</p>
               </div>
               
               <div className="profile-selector-container">
@@ -421,14 +501,14 @@ export default function App() {
 
               <div className="stat-card">
                 <div className="stat-card-header">
-                  <span className="stat-title">Cost Saved</span>
+                  <span className="stat-title">Cost Saved (Gateway + Cache)</span>
                   <div className="stat-icon-wrap">
                     <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" width="20" height="20"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
                   </div>
                 </div>
                 <p className="stat-value">${metrics.cost_saved.toFixed(5)}</p>
                 <div className="stat-trend trend-up">
-                  <span>▲ 98.4%</span> vs baseline static route
+                  <span>▲ 98.6%</span> vs baseline static route
                 </div>
               </div>
 
@@ -445,6 +525,81 @@ export default function App() {
                 </div>
               </div>
             </section>
+
+            {/* Elite Health Observability Panel & Chaos Monkey controls */}
+            <div className="table-panel" style={{ marginBottom: '2.5rem' }}>
+              <div className="panel-title-area">
+                <h3 className="panel-title">Active Model Serving Health & Chaos Monkey Center</h3>
+                <span className="step-badge highlight">Adaptive Dynamic Load Balancing</span>
+              </div>
+              <table className="custom-table" style={{ width: '100%' }}>
+                <thead>
+                  <tr>
+                    <th>Model Identifier</th>
+                    <th>Serving Status</th>
+                    <th>Rolling Latency Average</th>
+                    <th>Outage Count</th>
+                    <th>Total Requests</th>
+                    <th>Chaos Simulation Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {Object.entries(metrics.model_health).map(([modelName, info]) => (
+                    <tr key={modelName}>
+                      <td style={{ fontWeight: 'bold' }}>{modelName}</td>
+                      <td>
+                        <span className="status-badge" style={{
+                          color: info.status === 'online' ? 'var(--color-emerald)' : info.status === 'degraded' ? 'var(--color-amber)' : 'var(--color-rose)',
+                          background: info.status === 'online' ? 'rgba(16,185,129,0.1)' : info.status === 'degraded' ? 'rgba(245,158,11,0.1)' : 'rgba(244,63,94,0.1)',
+                          borderColor: info.status === 'online' ? 'rgba(16,185,129,0.2)' : info.status === 'degraded' ? 'rgba(245,158,11,0.2)' : 'rgba(244,63,94,0.2)'
+                        }}>
+                          <span className="status-indicator" style={{
+                            backgroundColor: info.status === 'online' ? 'var(--color-emerald)' : info.status === 'degraded' ? 'var(--color-amber)' : 'var(--color-rose)',
+                            boxShadow: info.status === 'online' ? '0 0 10px var(--color-emerald)' : info.status === 'degraded' ? '0 0 10px var(--color-amber)' : '0 0 10px var(--color-rose)'
+                          }}></span>
+                          {info.status.toUpperCase()}
+                        </span>
+                      </td>
+                      <td>
+                        <span style={{ fontWeight: '600' }}>{info.latency_moving_avg.toFixed(3)}s</span>
+                      </td>
+                      <td>
+                        <span>{info.failover_count} failovers</span>
+                      </td>
+                      <td>{info.requests_count} hits</td>
+                      <td>
+                        <div style={{ display: 'flex', gap: '8px' }}>
+                          <button
+                            onClick={() => triggerChaosMonkey(modelName, 'spike', 4.5)}
+                            className="profile-pill"
+                            style={{ background: 'rgba(245,158,11,0.15)', borderColor: 'rgba(245,158,11,0.25)', fontSize: '0.7rem', padding: '4px 10px', color: 'var(--color-amber)' }}
+                            title="Inject 4.5s latency spike"
+                          >
+                            Spike
+                          </button>
+                          <button
+                            onClick={() => triggerChaosMonkey(modelName, 'outage')}
+                            className="profile-pill"
+                            style={{ background: 'rgba(244,63,94,0.15)', borderColor: 'rgba(244,63,94,0.25)', fontSize: '0.7rem', padding: '4px 10px', color: 'var(--color-rose)' }}
+                            title="Simulate complete API outage"
+                          >
+                            Outage
+                          </button>
+                          <button
+                            onClick={() => triggerChaosMonkey(modelName, 'reset')}
+                            className="profile-pill"
+                            style={{ background: 'rgba(16,185,129,0.15)', borderColor: 'rgba(16,185,129,0.25)', fontSize: '0.7rem', padding: '4px 10px', color: 'var(--color-emerald)' }}
+                            title="Reset health metrics"
+                          >
+                            Reset
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
 
             {/* Model & Distribution Graphs Visuals */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '28px', marginBottom: '2.5rem' }}>
@@ -498,7 +653,7 @@ export default function App() {
                     <th>Routed Engine</th>
                     <th>Type</th>
                     <th>Latency</th>
-                    <th>Tokens</th>
+                    <th>Cost saved</th>
                     <th>Status</th>
                   </tr>
                 </thead>
@@ -506,7 +661,7 @@ export default function App() {
                   {logs.slice(0, 5).map((log, index) => (
                     <tr key={index}>
                       <td>{formatTime(log.timestamp)}</td>
-                      <td>{log.query}</td>
+                      <td title={log.query}>{log.query}</td>
                       <td>
                         <span className={`badge-tag ${log.cache_hit ? 'cache' : log.routed_model.includes('pro') ? 'pro' : 'flash'}`}>
                           {log.routed_model}
@@ -514,10 +669,13 @@ export default function App() {
                       </td>
                       <td>{log.category}</td>
                       <td>{log.metrics.latency.toFixed(3)}s</td>
-                      <td>{log.metrics.total_tokens || log.metrics.output_tokens + log.metrics.input_tokens}</td>
+                      <td>{log.compression_metrics ? `${log.compression_metrics.saving_percent}%` : 'N/A'}</td>
                       <td>
-                        <span style={{ color: log.guardrails.passed ? 'var(--color-emerald)' : 'var(--color-rose)', fontWeight: 'bold' }}>
-                          {log.guardrails.passed ? 'PASSED' : 'BLOCKED'}
+                        <span style={{
+                          color: log.failover_triggered ? 'var(--color-amber)' : log.guardrails.passed ? 'var(--color-emerald)' : 'var(--color-rose)',
+                          fontWeight: 'bold'
+                        }}>
+                          {log.failover_triggered ? 'FAILOVER' : log.guardrails.passed ? 'PASSED' : 'BLOCKED'}
                         </span>
                       </td>
                     </tr>
@@ -533,7 +691,7 @@ export default function App() {
             <header className="dashboard-header">
               <div>
                 <h1 className="header-title">Gateway Playground</h1>
-                <p className="header-subtitle">Interact with the semantic router, inspect traces, and evaluate safety sanitizers</p>
+                <p className="header-subtitle">Interact with the semantic router, inspect context compressors, and trigger dynamic failovers</p>
               </div>
             </header>
 
@@ -542,7 +700,7 @@ export default function App() {
                 <label className="input-label">Describe your query task or enter natural language prompt</label>
                 <textarea
                   className="textarea-input"
-                  placeholder="e.g. write a high-performance python API to filter records..."
+                  placeholder="e.g. hello, could you please write a quick python function in order to sort arrays fast..."
                   value={playgroundPrompt}
                   onChange={(e) => setPlaygroundPrompt(e.target.value)}
                 />
@@ -577,42 +735,91 @@ export default function App() {
                 </div>
 
                 {playgroundResult && (
-                  <div className="response-container">
-                    <div className="response-header">
-                      <span className="response-tag">Routed Result: {playgroundResult.routed_model} {playgroundResult.cache_hit && "(Hit Cache)"}</span>
-                      <span className="badge-tag flash" style={{ textTransform: 'uppercase' }}>{playgroundResult.category}</span>
-                    </div>
-                    <div className="response-body">
-                      {playgroundResult.response.includes('```') ? (
-                        <div dangerouslySetInnerHTML={{ 
-                          __html: playgroundResult.response
-                            .replace(/```python([\s\S]*?)```/g, '<pre><code>$1</code></pre>')
-                            .replace(/```javascript([\s\S]*?)```/g, '<pre><code>$1</code></pre>')
-                            .replace(/```sql([\s\S]*?)```/g, '<pre><code>$1</code></pre>')
-                            .replace(/```([\s\S]*?)```/g, '<pre><code>$1</code></pre>')
-                            .replace(/\n/g, '<br />')
-                        }} />
-                      ) : (
-                        <p>{playgroundResult.response}</p>
-                      )}
+                  <div>
+                    {/* Dynamic Failover Warning Alert Alert */}
+                    {playgroundResult.failover_triggered && (
+                      <div style={{
+                        background: 'rgba(245,158,11,0.12)',
+                        border: '1px solid rgba(245,158,11,0.25)',
+                        color: 'var(--color-amber)',
+                        padding: '12px 16px',
+                        borderRadius: '12px',
+                        fontSize: '0.85rem',
+                        fontWeight: '600',
+                        marginBottom: '1.5rem',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '8px'
+                      }}>
+                        ⚠️ <strong>{playgroundResult.failover_reason}</strong>
+                      </div>
+                    )}
+
+                    {/* Elite Side-By-Side Prompt Compression panel */}
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '1.5rem' }}>
+                      <div style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid var(--border-light)', padding: '12px', borderRadius: '12px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: '8px' }}>
+                          <span>ORIGINAL PROMPT</span>
+                          <span style={{ fontWeight: 'bold' }}>~{playgroundResult.compression_metrics.original_tokens} tokens</span>
+                        </div>
+                        <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', fontStyle: 'italic', wordBreak: 'break-all' }}>
+                          {playgroundResult.query}
+                        </p>
+                      </div>
+
+                      <div style={{ background: 'rgba(16,185,129,0.02)', border: '1px solid rgba(16,185,129,0.2)', padding: '12px', borderRadius: '12px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', color: 'var(--color-emerald)', marginBottom: '8px' }}>
+                          <span>COMPRESSED PROMPT</span>
+                          <span style={{ fontWeight: 'bold' }}>~{playgroundResult.compression_metrics.compressed_tokens} tokens</span>
+                        </div>
+                        <p style={{ fontSize: '0.85rem', color: '#e2e8f0', fontWeight: '500', wordBreak: 'break-all' }}>
+                          {playgroundResult.compressed_query || playgroundResult.sanitized_query}
+                        </p>
+                        {playgroundResult.compression_metrics.saving_percent > 0 && (
+                          <span className="badge-tag cache" style={{ marginTop: '8px', fontSize: '0.65rem', padding: '3px 8px' }}>
+                            🎉 {playgroundResult.compression_metrics.saving_percent}% Prompts Cost Saved!
+                          </span>
+                        )}
+                      </div>
                     </div>
 
-                    <div className="response-metrics">
-                      <div className="resp-metric-item">
-                        <p className="resp-metric-label">Latency</p>
-                        <p className="resp-metric-val">{playgroundResult.metrics.latency.toFixed(3)}s</p>
+                    <div className="response-container">
+                      <div className="response-header">
+                        <span className="response-tag">Routed Result: {playgroundResult.routed_model} {playgroundResult.cache_hit && "(Hit Cache)"}</span>
+                        <span className="badge-tag flash" style={{ textTransform: 'uppercase' }}>{playgroundResult.category}</span>
                       </div>
-                      <div className="resp-metric-item">
-                        <p className="resp-metric-label">Token Count</p>
-                        <p className="resp-metric-val">{playgroundResult.metrics.total_tokens}</p>
+                      <div className="response-body">
+                        {playgroundResult.response.includes('```') ? (
+                          <div dangerouslySetInnerHTML={{ 
+                            __html: playgroundResult.response
+                              .replace(/```python([\s\S]*?)```/g, '<pre><code>$1</code></pre>')
+                              .replace(/```javascript([\s\S]*?)```/g, '<pre><code>$1</code></pre>')
+                              .replace(/```sql([\s\S]*?)```/g, '<pre><code>$1</code></pre>')
+                              .replace(/```([\s\S]*?)```/g, '<pre><code>$1</code></pre>')
+                              .replace(/\n/g, '<br />')
+                          }} />
+                        ) : (
+                          <p>{playgroundResult.response}</p>
+                        )}
                       </div>
-                      <div className="resp-metric-item">
-                        <p className="resp-metric-label">Estimated Cost</p>
-                        <p className="resp-metric-val">${playgroundResult.metrics.cost.toFixed(6)}</p>
-                      </div>
-                      <div className="resp-metric-item">
-                        <p className="resp-metric-label">LLM Quality Score</p>
-                        <p className="resp-metric-val">{playgroundResult.metrics.quality_score * 100}%</p>
+
+                      <div className="response-metrics">
+                        <div className="resp-metric-item">
+                          <p className="resp-metric-label">Latency</p>
+                          <p className="resp-metric-val">{playgroundResult.metrics.latency.toFixed(3)}s</p>
+                        </div>
+                        <div className="resp-metric-item">
+                          <p className="resp-metric-label">Token Count</p>
+                          <p className="resp-metric-val">{playgroundResult.metrics.total_tokens}</p>
+                        </div>
+                        <div className="resp-metric-item">
+                          <p className="resp-metric-label">Estimated Cost</p>
+                          <p className="resp-metric-val">${playgroundResult.metrics.cost.toFixed(6)}</p>
+                        </div>
+                        <div className="resp-metric-item">
+                          <p className="resp-metric-label">LLM Quality Score</p>
+                          <p className="resp-metric-val">{playgroundResult.metrics.quality_score * 100}%</p>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -640,6 +847,19 @@ export default function App() {
                   <div className={`pipeline-step ${traceStep === 2 ? 'active' : traceStep > 2 || playgroundResult ? 'success' : ''}`}>
                     <div className="step-num">2</div>
                     <div className="step-info">
+                      <p className="step-title">Context & Prompt Compressor</p>
+                      <p className="step-desc">Stripping filler words and saving prompt tokens</p>
+                    </div>
+                    {playgroundResult && (
+                      <span className="step-badge success">
+                        Saved: {playgroundResult.compression_metrics.saving_percent}%
+                      </span>
+                    )}
+                  </div>
+
+                  <div className={`pipeline-step ${traceStep === 2 ? 'active' : traceStep > 2 || playgroundResult ? 'success' : ''}`}>
+                    <div className="step-num">3</div>
+                    <div className="step-info">
                       <p className="step-title">Semantic Cache Query</p>
                       <p className="step-desc">Cosine Similarity lookup in local database</p>
                     </div>
@@ -651,7 +871,7 @@ export default function App() {
                   </div>
 
                   <div className={`pipeline-step ${traceStep === 3 ? 'active' : traceStep > 3 || (playgroundResult && !playgroundResult.cache_hit) ? 'success' : ''}`}>
-                    <div className="step-num">3</div>
+                    <div className="step-num">4</div>
                     <div className="step-info">
                       <p className="step-title">Intent Classifier</p>
                       <p className="step-desc">Zero-shot categorization using semantic TF-IDF</p>
@@ -662,18 +882,20 @@ export default function App() {
                   </div>
 
                   <div className={`pipeline-step ${traceStep === 4 ? 'active' : traceStep > 4 || (playgroundResult && !playgroundResult.cache_hit) ? 'success' : ''}`}>
-                    <div className="step-num">4</div>
+                    <div className="step-num">5</div>
                     <div className="step-info">
                       <p className="step-title">Dynamic Route Dispatcher</p>
-                      <p className="step-desc">Forwarding to {selectedProfile} profile engine</p>
+                      <p className="step-desc">Adaptive health check & self-healing failover check</p>
                     </div>
                     {playgroundResult && !playgroundResult.cache_hit && (
-                      <span className="step-badge success" style={{ fontSize: '0.65rem' }}>{playgroundResult.routed_model}</span>
+                      <span className={`step-badge ${playgroundResult.failover_triggered ? 'highlight' : 'success'}`} style={{ fontSize: '0.65rem' }}>
+                        {playgroundResult.failover_triggered ? 'FAILOVER' : 'ROUTED'}
+                      </span>
                     )}
                   </div>
 
                   <div className={`pipeline-step ${traceStep === 5 ? 'active' : traceStep > 5 || playgroundResult ? 'success' : ''}`}>
-                    <div className="step-num">5</div>
+                    <div className="step-num">6</div>
                     <div className="step-info">
                       <p className="step-title">LLM Quality Evaluator</p>
                       <p className="step-desc">LLM-as-a-judge score and cost compiling</p>

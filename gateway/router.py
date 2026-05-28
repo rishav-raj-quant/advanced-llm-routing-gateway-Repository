@@ -2,6 +2,7 @@ import re
 import math
 from typing import Dict, Any, Tuple, List
 from gateway.semantic_cache import STOP_WORDS
+from gateway.config import settings
 
 # Prototype Exemplar Queries for Zero-Shot Classification
 EXEMPLARS = {
@@ -26,9 +27,28 @@ EXEMPLARS = {
     ]
 }
 
-class LLMRouter:
+# Failover fallback mapping
+FAILOVER_MAP = {
+    "claude-3-5-sonnet": ["gemini-1.5-pro", "gpt-4o", "gemini-1.5-flash"],
+    "gemini-1.5-pro": ["gpt-4o", "gemini-1.5-flash", "gpt-4o-mini"],
+    "gpt-4o": ["gemini-1.5-pro", "gemini-1.5-flash", "gpt-4o-mini"],
+    "gemini-1.5-flash": ["gpt-4o-mini", "local-llama3-light"],
+    "gpt-4o-mini": ["gemini-1.5-flash", "local-llama3-light"],
+    "local-llama3-light": ["gemini-1.5-flash", "gpt-4o-mini"]
+}
+
+class AdaptiveLLMRouter:
     def __init__(self):
-        pass
+        # Initialize dynamic health ledger for active model tracking
+        self.model_health: Dict[str, Dict[str, Any]] = {}
+        for model, metrics in settings.MODEL_METRICS.items():
+            self.model_health[model] = {
+                "status": "online", # "online" | "degraded" | "offline"
+                "consecutive_errors": 0,
+                "latency_moving_avg": metrics["latency_baseline"],
+                "requests_count": 0,
+                "failover_count": 0
+            }
 
     def _tokenize(self, text: str) -> List[str]:
         text = text.lower()
@@ -56,8 +76,6 @@ class LLMRouter:
     def classify_query(self, query: str) -> Tuple[str, Dict[str, float]]:
         """
         Classifies query into SIMPLE, CODING, or REASONING using Exemplar Cosine Similarity.
-        Returns:
-            Tuple[assigned_category, category_scores]
         """
         query_tokens = self._tokenize(query)
         if not query_tokens:
@@ -76,7 +94,7 @@ class LLMRouter:
                     max_score = sim
             scores[category] = max_score
 
-        # Normalize scores so they sum to 1.0 for better API visualization
+        # Normalize scores so they sum to 1.0
         total_score = sum(scores.values())
         if total_score > 0:
             scores = {k: v / total_score for k, v in scores.items()}
@@ -86,7 +104,7 @@ class LLMRouter:
         # Select category with highest score
         assigned = max(scores, key=scores.get)
         
-        # Override rule: search for programming syntax/keywords in prompt to catch edge cases
+        # Override rule: search for programming syntax/keywords
         code_keywords = ["function", "class", "def ", "import ", "const ", "let ", "select ", "from ", "where ", "public class", "fn "]
         if assigned != "CODING":
             if any(kw in query.lower() for kw in code_keywords):
@@ -98,47 +116,86 @@ class LLMRouter:
 
         return assigned, scores
 
-    def route(self, category: str, profile: str = "Balanced") -> str:
+    def report_metrics(self, model_name: str, success: bool, latency: float) -> None:
         """
-        Routes the request to the optimal model based on Category and Routing Profile.
-        Profiles:
-            - Cost-Optimized: Prefers cheapest models (gemini-1.5-flash or local-llama3-light)
-            - Quality-Optimized: Prefers high-end models (gemini-1.5-pro, claude-3-5-sonnet, gpt-4o)
-            - Latency-Optimized: Prefers faster models (local-llama3-light, gemini-1.5-flash, gpt-4o-mini)
-            - Balanced: Optimal trade-off
+        Closed feedback loop updating model health based on active server diagnostics.
+        """
+        if model_name not in self.model_health:
+            return
+
+        health = self.model_health[model_name]
+        health["requests_count"] += 1
+
+        if success:
+            health["consecutive_errors"] = 0
+            # Exponential Moving Average (EMA) for latency smoothing (alpha = 0.2)
+            health["latency_moving_avg"] = round((0.8 * health["latency_moving_avg"]) + (0.2 * latency), 3)
+            
+            # Reset status if it was offline/degraded
+            baseline = settings.MODEL_METRICS.get(model_name, {}).get("latency_baseline", 0.5)
+            if health["latency_moving_avg"] > baseline * 3:
+                health["status"] = "degraded"
+            else:
+                health["status"] = "online"
+        else:
+            health["consecutive_errors"] += 1
+            if health["consecutive_errors"] >= 2:
+                health["status"] = "offline"
+
+    def route(self, category: str, profile: str = "Balanced") -> Tuple[str, bool, str]:
+        """
+        Determines the optimal model with adaptive error/latency failover routines.
+        Returns:
+            Tuple[selected_model, failover_triggered: bool, failover_reason: str]
         """
         profile = profile.capitalize()
-        
+        primary_model = ""
+
+        # 1. Base Routing Selection
         if profile == "Cost-optimized":
-            if category == "SIMPLE":
-                return "local-llama3-light"
-            elif category == "CODING":
-                return "gemini-1.5-flash"
-            else: # REASONING
-                return "gemini-1.5-flash"
+            if category == "SIMPLE": primary_model = "local-llama3-light"
+            elif category == "CODING": primary_model = "gemini-1.5-flash"
+            else: primary_model = "gemini-1.5-flash"
 
         elif profile == "Quality-optimized":
-            if category == "SIMPLE":
-                return "gemini-1.5-flash"
-            elif category == "CODING":
-                return "gemini-1.5-pro"
-            else: # REASONING
-                return "claude-3-5-sonnet"
+            if category == "SIMPLE": primary_model = "gemini-1.5-flash"
+            elif category == "CODING": primary_model = "gemini-1.5-pro"
+            else: primary_model = "claude-3-5-sonnet"
 
         elif profile == "Latency-optimized":
-            if category == "SIMPLE":
-                return "local-llama3-light"
-            elif category == "CODING":
-                return "gpt-4o-mini"
-            else: # REASONING
-                return "gemini-1.5-flash"
+            if category == "SIMPLE": primary_model = "local-llama3-light"
+            elif category == "CODING": primary_model = "gpt-4o-mini"
+            else: primary_model = "gemini-1.5-flash"
 
-        else:  # Balanced (Default)
-            if category == "SIMPLE":
-                return "gemini-1.5-flash"
-            elif category == "CODING":
-                return "gemini-1.5-pro"
-            else: # REASONING
-                return "gemini-1.5-pro"
+        else: # Balanced (Default)
+            if category == "SIMPLE": primary_model = "gemini-1.5-flash"
+            elif category == "CODING": primary_model = "gemini-1.5-pro"
+            else: primary_model = "gemini-1.5-pro"
 
-router = LLMRouter()
+        # 2. Health & Failover Check
+        health = self.model_health.get(primary_model, {"status": "online", "latency_moving_avg": 0.0})
+        baseline = settings.MODEL_METRICS.get(primary_model, {}).get("latency_baseline", 0.5)
+
+        is_offline = health["status"] == "offline"
+        is_degraded = health["status"] == "degraded" or (health["latency_moving_avg"] > baseline * 3)
+
+        if is_offline or is_degraded:
+            reason = "Outage (OFFLINE)" if is_offline else f"Latency Spike ({health['latency_moving_avg']}s vs baseline {baseline}s)"
+            
+            # Check backup models in priority order
+            backups = FAILOVER_MAP.get(primary_model, [])
+            for backup in backups:
+                backup_health = self.model_health.get(backup, {"status": "online"})
+                if backup_health["status"] == "online":
+                    self.model_health[primary_model]["failover_count"] += 1
+                    return backup, True, f"Dynamic Failover from '{primary_model}' due to {reason}"
+
+        return primary_model, False, ""
+
+    def get_health_status(self) -> Dict[str, Any]:
+        """
+        Returns full health database for metrics telemetry visualization.
+        """
+        return self.model_health
+
+router = AdaptiveLLMRouter()
