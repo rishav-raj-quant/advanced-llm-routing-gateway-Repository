@@ -1,6 +1,7 @@
 import json
 import os
 import math
+import re
 from typing import Dict, Any, Tuple, Optional, List
 from gateway.config import settings
 
@@ -143,6 +144,4 @@ class SemanticCache:
         self.cache.append(new_entry)
         self.save_cache()
 
-# Import re in module level helper
-import re
 semantic_cache = SemanticCache()
