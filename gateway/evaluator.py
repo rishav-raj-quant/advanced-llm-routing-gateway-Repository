@@ -5,7 +5,7 @@ from gateway.config import settings
 class QualityEvaluator:
     @staticmethod
     def estimate_tokens(text: str) -> int:
-        # Simple high-fidelity approximation: 1 token ~= 4 characters or 0.75 words
+        # Rough token estimate based on word count; this is not tokenizer output.
         if not text:
             return 0
         words = text.split()
