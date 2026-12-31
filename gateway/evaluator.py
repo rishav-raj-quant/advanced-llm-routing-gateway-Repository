@@ -1,5 +1,5 @@
 import time
-from typing import Dict, Any
+from typing import Dict, Any, Tuple
 from gateway.config import settings
 
 class QualityEvaluator:
@@ -105,5 +105,4 @@ class QualityEvaluator:
             "is_compliant": True # Assumed true post-guardrails
         }
 
-from typing import Tuple
 evaluator = QualityEvaluator()
