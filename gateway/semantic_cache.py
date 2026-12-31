@@ -5,7 +5,7 @@ import re
 from typing import Dict, Any, Tuple, Optional, List
 from gateway.config import settings
 
-# A curated set of common English stopwords to ignore in TF-IDF for better semantic matching
+# Stopwords removed before comparing normalized term-frequency vectors.
 STOP_WORDS = {
     'i', 'me', 'my', 'myself', 'we', 'our', 'ours', 'ourselves', 'you', "you're", "you've", "you'll", "you'd",
     'your', 'yours', 'yourself', 'yourselves', 'he', 'him', 'his', 'himself', 'she', "she's", 'her', 'hers',
