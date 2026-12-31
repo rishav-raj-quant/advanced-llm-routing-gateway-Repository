@@ -84,114 +84,14 @@ class ChaosMonkeyRequest(BaseModel):
 
 # Local High-Fidelity Procedural LLM Generator (Offline Mode / Fallback)
 def simulate_llm_response(model_name: str, category: str, prompt: str) -> str:
-    """
-    Generates extremely realistic, high-fidelity responses based on the category
-    to demonstrate production capabilities offline without API keys.
-    """
-    prompt_lower = prompt.lower()
-    
-    if category == "CODING":
-        if "python" in prompt_lower:
-            return (
-                "```python\n"
-                "def solve_problem(data: list) -> dict:\n"
-                "    \"\"\"\n"
-                "    High-performance processing utility compiled by LLM Gateway routing.\n"
-                "    Routes: Optimized via " + model_name + "\n"
-                "    \"\"\"\n"
-                "    if not data:\n"
-                "        return {\"status\": \"empty\", \"processed\": 0}\n"
-                "    \n"
-                "    # Process data and aggregate metrics\n"
-                "    result = {}\n"
-                "    for item in data:\n"
-                "        key = str(item.get('group', 'default'))\n"
-                "        if key not in result:\n"
-                "            result[key] = []\n"
-                "        result[key].append(item)\n"
-                "        \n"
-                "    return {\n"
-                "        \"status\": \"success\",\n"
-                "        \"processed_count\": len(data),\n"
-                "        \"groups\": list(result.keys())\n"
-                "    }\n"
-                "```\n\n"
-                "### Implementation Walkthrough:\n"
-                "1. **Validation**: Added defensive guards to avoid empty or None value crashes.\n"
-                "2. **Aggregation**: Formulated group metrics mapping with linear O(N) complexity.\n"
-                "3. **Return Block**: Structured returning schemas in standard JSON-compliant dictionary layouts."
-            )
-        elif "javascript" in prompt_lower or "react" in prompt_lower:
-            return (
-                "```javascript\n"
-                "import React, { useState, useEffect } from 'react';\n"
-                "\n"
-                "export const MetricCard = ({ title, value, trend }) => {\n"
-                "  const [active, setActive] = useState(false);\n"
-                "\n"
-                "  useEffect(() => {\n"
-                "    setActive(true);\n"
-                "  }, []);\n"
-                "\n"
-                "  return (\n"
-                "    <div className={`p-6 rounded-2xl bg-white/5 backdrop-blur-xl border border-white/10 transition-all duration-300 ${active ? 'opacity-100' : 'opacity-0'}`}>\n"
-                "      <h4 className=\"text-xs font-semibold uppercase tracking-wider text-slate-400\">{title}</h4>\n"
-                "      <p className=\"text-3xl font-bold text-white mt-2\">{value}</p>\n"
-                "      {trend && <span className=\"text-emerald-400 text-xs mt-1 block\">{trend} vs last month</span>}\n"
-                "    </div>\n"
-                "  );\n"
-                "};\n"
-                "```\n\n"
-                "This component creates a premium, glowing metric card component tailored for micro-animations and responsive flex columns."
-            )
-        else:
-            return (
-                "```sql\n"
-                "SELECT \n"
-                "    department_id,\n"
-                "    employee_id,\n"
-                "    salary,\n"
-                "    DENSE_RANK() OVER (PARTITION BY department_id ORDER BY salary DESC) as rank\n"
-                "FROM employees\n"
-                "WHERE active = true;\n"
-                "```\n\n"
-                "This query utilizes standard windowing functions (`DENSE_RANK()`) to retrieve department salaries sorted hierarchically."
-            )
+    """Return an explicit placeholder when no external model provider is configured."""
+    return (
+        "[DEMO MODE] No model provider key is configured, so this request did not reach an LLM. "
+        "Add a provider key to test a real completion. "
+        f"Selected route: {model_name} ({category})."
+    )
 
-    elif category == "REASONING":
-        if "math" in prompt_lower or "equation" in prompt_lower or "solve" in prompt_lower:
-            return (
-                "### Mathematical Resolution Analysis:\n\n"
-                "To solve the analytical system represented in your query, we construct the algebraic relationship:\n"
-                "$$\\mathbf{A} x + \\mathbf{B} = \\mathbf{C}$$\n\n"
-                "**Step 1: Isolate the variable component**\n"
-                "Subtract $\\mathbf{B}$ from both sides:\n"
-                "$$\\mathbf{A} x = \\mathbf{C} - \\mathbf{B}$$\n\n"
-                "**Step 2: Division/Inverse Multiplier**\n"
-                "Divide by the coefficient matrix $\\mathbf{A}$:\n"
-                "$$x = \\frac{\\mathbf{C} - \\mathbf{B}}{\\mathbf{A}}$$\n\n"
-                "Applying constant inputs to this system yields the exact solution set:\n"
-                "$$x = \\mathbf{5.00}$$\n\n"
-                "**Verification**: Substituting $5$ back into the original system satisfies the mathematical identity identically (100% correct)."
-            )
-        else:
-            return (
-                "### Philosophical & Systemic Deep-Dive:\n\n"
-                "Your inquiry focuses on the intersection of biological limits and quantum-mechanical systems. Analysis requires structuring the argument into three dimensions:\n\n"
-                "1. **Constitutive Mechanisms**: Understanding the core physics that drive this behavior (e.g. quantum superposition vs statistical fluctuations).\n"
-                "2. **Thermodynamic Limits**: Analyzing the energy costs associated with local entropy reductions in open systems.\n"
-                "3. **Epistemological Boundaries**: Defining what can be measured versus what is fundamentally lost to noise.\n\n"
-                "**Conclusion**: Transitioning from foundational research layers to production-grade physical systems reveals that scaling limitations are rarely algorithmic; rather, they are structural. This explains the drift observed in long-running experiments."
-            )
 
-    else: # SIMPLE
-        return (
-            "Hello! I am your Frontier AI Routing Gateway assistant. "
-            "My query classifier analyzed your prompt and routed it directly to **" + model_name + "** to minimize your costs and latency. "
-            "How can I assist you further today?"
-        )
-
-# Actual HTTP Live Calls to LLMs
 def call_live_llm(model_name: str, prompt: str) -> str:
     """
     Attempts live call to APIs if keys are set, otherwise falls back to simulator.
