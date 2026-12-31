@@ -15,8 +15,9 @@ from gateway.evaluator import evaluator
 from gateway.compressor import compressor
 
 app = FastAPI(
-    title="Frontier LLM Routing & LLMOps Gateway",
-    description="Enterprise-grade production LLM router, semantic cache, and observability gateway",
+    title="LLM Routing Gateway Prototype",
+    description="Local gateway demo with heuristic routing, caching, guardrails and optional provider API calls",
+
     version="2.0.0"
 )
 
@@ -364,7 +365,7 @@ async def process_route(req: RouteRequest):
         if has_api_keys:
             response_content = call_live_llm(model_to_use, compressed_prompt)
         else:
-            # Simulate latency incorporating active dynamic mock-ups
+            # Simulate latency for the local demo response
             # Check model's rolling average status in our router health ledger
             active_health = router.model_health.get(model_to_use, {"latency_moving_avg": 0.5})
             simulated_latency = active_health["latency_moving_avg"]
